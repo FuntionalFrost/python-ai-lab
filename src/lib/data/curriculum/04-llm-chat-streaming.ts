@@ -122,6 +122,7 @@ async def ask():
 			rightLanguage: 'python',
 			rightCode: `from quart import Blueprint, Response, request, current_app
 from openai import AsyncOpenAI
+import asyncio
 import json
 
 chat_bp = Blueprint("chat", __name__)
@@ -133,19 +134,24 @@ async def stream_chat():
     client: AsyncOpenAI = current_app.extensions["async_openai_client"]
 
     # Solution: Native async generator without stream_with_context!
-    # Non-blocking event loop coroutine yields control on each token chunk.
+    # Closes upstream AsyncOpenAI stream immediately on client disconnect (CancelledError).
     async def generate():
         response_stream = await client.chat.completions.create(
             model="gemma-4-e4b-it",
             messages=[{"role": "user", "content": prompt}],
             stream=True
         )
-        async for chunk in response_stream:
-            delta = chunk.choices[0].delta.content or ""
-            if delta:
-                payload = json.dumps({"token": delta})
-                yield f"data: {payload}\\n\\n"
-        yield "data: [DONE]\\n\\n"
+        try:
+            async for chunk in response_stream:
+                delta = chunk.choices[0].delta.content or ""
+                if delta:
+                    payload = json.dumps({"token": delta})
+                    yield f"data: {payload}\\n\\n"
+            yield "data: [DONE]\\n\\n"
+        except asyncio.CancelledError:
+            raise
+        finally:
+            await response_stream.close()
 
     return Response(
         generate(),
@@ -203,6 +209,7 @@ def stream_chat():
 			rightLanguage: 'python',
 			rightCode: `from quart import Blueprint, Response, request, current_app
 from openai import AsyncOpenAI
+import asyncio
 import json
 
 chat_bp = Blueprint("chat", __name__)
@@ -214,19 +221,24 @@ async def stream_chat():
     client: AsyncOpenAI = current_app.extensions["async_openai_client"]
 
     # Solution: Native async generator without stream_with_context!
-    # Non-blocking event loop coroutine yields control on each token chunk.
+    # Closes upstream AsyncOpenAI stream immediately on client disconnect (CancelledError).
     async def generate():
         response_stream = await client.chat.completions.create(
             model="gemma-4-e4b-it",
             messages=[{"role": "user", "content": prompt}],
             stream=True
         )
-        async for chunk in response_stream:
-            delta = chunk.choices[0].delta.content or ""
-            if delta:
-                payload = json.dumps({"token": delta})
-                yield f"data: {payload}\\n\\n"
-        yield "data: [DONE]\\n\\n"
+        try:
+            async for chunk in response_stream:
+                delta = chunk.choices[0].delta.content or ""
+                if delta:
+                    payload = json.dumps({"token": delta})
+                    yield f"data: {payload}\\n\\n"
+            yield "data: [DONE]\\n\\n"
+        except asyncio.CancelledError:
+            raise
+        finally:
+            await response_stream.close()
 
     return Response(
         generate(),

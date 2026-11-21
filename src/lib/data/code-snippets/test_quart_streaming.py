@@ -3,8 +3,9 @@ Unit Test Suite for Quart SSE Token Streaming with Async Generators.
 Demonstrates deterministic testing of Quart SSE endpoints, Response headers,
 and async generator chunks without external network dependencies.
 """
+import asyncio
 import json
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 import pytest
 from quart import Quart, Response
 
@@ -102,3 +103,123 @@ def test_quart_streaming_yields_expected_sse_protocol_frames():
         json_str = chunk[6:-2]
         data = json.loads(json_str)
         assert "token" in data
+
+
+async def test_quart_lifespan_initializes_and_closes_clients():
+    """Verify @app.while_serving initializes pools on startup and closes them on shutdown."""
+    from quart_app import create_app
+
+    app = create_app()
+    assert "http_client" not in app.extensions
+
+    async with app.test_app() as test_app:
+        http_client = app.extensions["http_client"]
+        assert not http_client.is_closed
+        assert "async_openai_client" in app.extensions
+
+        client = test_app.test_client()
+        # Verify Pydantic validation rejects too-short prompt via live ASGI test client
+        res = await client.post("/api/completion", json={"prompt": "hi"})
+        assert res.status_code == 422
+
+    # After exiting test_app(), lifespan teardown closes the HTTPX2 pool
+    assert http_client.is_closed
+
+
+async def test_quart_completion_with_mocked_extension_under_test_app(mocker):
+    """Verify /api/completion returns LLM output using mocked extension inside test_app()."""
+    from quart_app import create_app
+
+    app = create_app()
+
+    async with app.test_app() as test_app:
+        mock_openai = mocker.AsyncMock()
+        mock_choice = MagicMock()
+        mock_choice.message.content = "Quart ASGI response"
+        mock_choice.finish_reason = "stop"
+        mock_openai.chat.completions.create.return_value.choices = [mock_choice]
+        app.extensions["async_openai_client"] = mock_openai
+
+        client = test_app.test_client()
+        res = await client.post(
+            "/api/completion",
+            json={"prompt": "Explain Quart lifespan hooks", "temperature": 0.2},
+        )
+        assert res.status_code == 200
+        data = await res.get_json()
+        assert data == {"result": "Quart ASGI response", "finish_reason": "stop"}
+
+
+class _MockAsyncStream:
+    """Deterministic async stream stub tracking upstream close() calls."""
+
+    def __init__(self, tokens: list[str], cancel_after: int | None = None) -> None:
+        self._tokens = tokens
+        self._cancel_after = cancel_after
+        self._index = 0
+        self.close = AsyncMock()
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if self._cancel_after is not None and self._index >= self._cancel_after:
+            raise asyncio.CancelledError()
+        if self._index >= len(self._tokens):
+            raise StopAsyncIteration()
+        token = self._tokens[self._index]
+        self._index += 1
+        chunk = MagicMock()
+        chunk.choices = [MagicMock(delta=MagicMock(content=token))]
+        return chunk
+
+
+async def test_quart_stream_endpoint_emits_sse_and_closes_upstream(mocker):
+    """Verify /api/stream emits SSE frames, [DONE], and closes the upstream stream."""
+    from quart_app import create_app
+
+    app = create_app()
+    mock_stream = _MockAsyncStream(["Quart", " SSE"])
+
+    async with app.test_app() as test_app:
+        mock_openai = mocker.AsyncMock()
+        mock_openai.chat.completions.create.return_value = mock_stream
+        app.extensions["async_openai_client"] = mock_openai
+
+        client = test_app.test_client()
+        res = await client.post("/api/stream", json={"prompt": "Stream hello"})
+        assert res.status_code == 200
+        body = (await res.get_data()).decode("utf-8")
+
+        assert 'data: {"token": "Quart"}\n\n' in body
+        assert 'data: {"token": " SSE"}\n\n' in body
+        assert body.endswith("data: [DONE]\n\n")
+        mock_stream.close.assert_awaited_once()
+
+
+async def test_quart_stream_closes_upstream_on_cancelled_error(mocker):
+    """Verify mid-stream cancellation / GeneratorExit closes the upstream OpenAI stream immediately."""
+    from quart_app import create_app
+
+    app = create_app()
+    mock_stream = _MockAsyncStream(["Token1", "Token2", "Token3"], cancel_after=1)
+
+    async with app.test_app():
+        mock_openai = mocker.AsyncMock()
+        mock_openai.chat.completions.create.return_value = mock_stream
+        app.extensions["async_openai_client"] = mock_openai
+
+        async with app.test_request_context(
+            "/api/stream",
+            method="POST",
+            json={"prompt": "Cancel me"},
+        ) as ctx:
+            response = await app.full_dispatch_request(ctx)
+            body_iter = response.response.__aiter__()
+            first_chunk = await anext(body_iter)
+            assert "Token1" in first_chunk
+
+            with pytest.raises(asyncio.CancelledError):
+                await anext(body_iter)
+
+        mock_stream.close.assert_awaited_once()

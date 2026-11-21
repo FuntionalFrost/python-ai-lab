@@ -168,17 +168,27 @@ from app.config import settings
 from app.blueprints.analysis import analysis_bp
 
 def create_app() -> Quart:
-    """Application factory for Quart. Enables isolated testing per suite."""
+    """Application factory for Quart. Enables isolated testing & ASGI lifespan per suite."""
     app = Quart(__name__)
 
-    # Store configured AsyncOpenAI and HTTPX2 clients in extensions registry
-    app.extensions["async_openai_client"] = AsyncOpenAI(
-        api_key=settings.openai_api_key.get_secret_value(),
-        timeout=settings.request_timeout_seconds,
-    )
-    app.extensions["http_client"] = httpx2.AsyncClient(
-        limits=httpx2.Limits(max_connections=50, max_keepalive_connections=15)
-    )
+    @app.while_serving
+    async def lifespan():
+        # Initialize async pools inside the running ASGI event loop
+        http_client = httpx2.AsyncClient(
+            limits=httpx2.Limits(max_connections=50, max_keepalive_connections=15)
+        )
+        openai_client = AsyncOpenAI(
+            api_key=settings.openai_api_key.get_secret_value(),
+            timeout=settings.request_timeout_seconds,
+            http_client=http_client,
+        )
+        app.extensions["http_client"] = http_client
+        app.extensions["async_openai_client"] = openai_client
+        try:
+            yield
+        finally:
+            await openai_client.close()
+            await http_client.aclose()
 
     # Register decoupled modular Blueprints
     app.register_blueprint(analysis_bp)
@@ -267,10 +277,12 @@ from app import create_app
 from app.schemas.analysis import AnalysisResponse, RiskLevel
 
 @pytest.fixture
-def app():
-    app = create_app()
-    app.config.update({"TESTING": True})
-    return app
+async def app():
+    quart_app = create_app()
+    quart_app.config.update({"TESTING": True})
+    # test_app() executes @app.while_serving startup and shutdown hooks
+    async with quart_app.test_app() as test_app:
+        yield test_app
 
 @pytest.fixture
 def client(app):
