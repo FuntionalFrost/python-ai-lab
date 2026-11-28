@@ -3,8 +3,10 @@
 	import {
 		LineChart,
 		BarChart,
+		RadarChart,
 		type LineSeries,
 		type BarSeries,
+		type RadarSeries,
 		type ChartDataPoint
 	} from 'yaxa-svelte';
 
@@ -16,6 +18,7 @@
 
 	let concurrency = $state(40); // 1 to 150 users
 	let activeTab = $state<'throughput' | 'latency' | 'models' | 'tuning'>('throughput');
+	let modelChartView = $state<'bar' | 'radar'>('bar');
 
 	// Model & Framework metrics calculation based on dynamic concurrency slider
 	const flaskLatencyMs = $derived.by(() => {
@@ -154,6 +157,17 @@
 		{ key: 'gemma3_1B', label: 'gemma-3-1b-it (1B)', color: '#10b981' },
 		{ key: 'funcGemma270M', label: 'functiongemma-270m-it (270M)', color: '#f59e0b' }
 	];
+
+	const multiModelRadarAxes: string[] = multiModelChartData.map((d) => String(d.label));
+
+	const multiModelRadarSeries: RadarSeries[] = multiModelSeries.map((s) => ({
+		key: s.key,
+		label: s.label,
+		color: s.color,
+		fillOpacity: 0.16,
+		strokeWidth: 2,
+		values: multiModelChartData.map((d) => Number(d[s.key] ?? 0))
+	}));
 
 	const multiModelDetails = [
 		{
@@ -564,9 +578,9 @@
 	{:else if activeTab === 'models'}
 		<!-- Multi-Model Real-User Evals View -->
 		<div class="space-y-6">
-			<!-- Visual BarChart -->
+			<!-- Visual BarChart / RadarChart -->
 			<div class="benchmark-chart rounded-xl border border-zinc-800 bg-zinc-900/40 p-4">
-				<div class="mb-3 flex items-center justify-between">
+				<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
 					<div>
 						<span class="text-xs font-semibold text-zinc-200"
 							>Multi-Model Real-User Satisfaction & Tool Calling (%)</span
@@ -575,16 +589,56 @@
 							>Tested on 500 Frozen Unlaundered User Queries</span
 						>
 					</div>
+					<div
+						class="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-950/80 p-0.5 text-[11px]"
+					>
+						<button
+							type="button"
+							onclick={() => (modelChartView = 'bar')}
+							class="rounded-md px-2.5 py-1 font-medium whitespace-nowrap transition-colors {modelChartView ===
+							'bar'
+								? 'bg-cyan-600 text-white shadow'
+								: 'text-zinc-400 hover:text-zinc-200'}"
+						>
+							Bar Chart
+						</button>
+						<button
+							type="button"
+							onclick={() => (modelChartView = 'radar')}
+							class="rounded-md px-2.5 py-1 font-medium whitespace-nowrap transition-colors {modelChartView ===
+							'radar'
+								? 'bg-emerald-600 text-white shadow'
+								: 'text-zinc-400 hover:text-zinc-200'}"
+						>
+							Radar Profile
+						</button>
+					</div>
 				</div>
-				<BarChart
-					data={multiModelChartData}
-					series={multiModelSeries}
-					height={280}
-					showGrid={true}
-					showTooltip={true}
-					showLegend={true}
-					yAxisFormat={(v) => `${v}%`}
-				/>
+				{#if modelChartView === 'bar'}
+					<BarChart
+						data={multiModelChartData}
+						series={multiModelSeries}
+						height={280}
+						showGrid={true}
+						showTooltip={true}
+						showLegend={true}
+						yAxisFormat={(v) => `${v}%`}
+					/>
+				{:else}
+					<div class="py-2">
+						<RadarChart
+							axes={multiModelRadarAxes}
+							series={multiModelRadarSeries}
+							max={100}
+							levels={4}
+							size={320}
+							showLabels={true}
+							showDots={true}
+							showLegend={true}
+							ui={{ legend: 'text-zinc-300' }}
+						/>
+					</div>
+				{/if}
 			</div>
 
 			<!-- Detailed Breakdown Table -->

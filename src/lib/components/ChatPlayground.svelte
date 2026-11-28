@@ -9,15 +9,13 @@
 		Wrench,
 		RefreshCw,
 		Clock,
-		Copy,
-		Check,
 		FileText,
 		Zap,
 		Code2,
 		Terminal
 	} from '@lucide/svelte';
 	import CodeBlock from '#lib/components/CodeBlock.svelte';
-	import { useClipboard, PromptBar, AiToolCall, AiThought, type SlashCommand } from 'yaxa-svelte';
+	import { CopyButton, PromptBar, AiToolCall, AiThought, type SlashCommand } from 'yaxa-svelte';
 
 	interface RAGSource {
 		title: string;
@@ -268,8 +266,6 @@
 	let promptInput = $state(initialPreset.prompt);
 	let messages = $state<Message[]>([]);
 	let isGenerating = $state(false);
-
-	const sseClipboard = useClipboard({ timeout: 2000 });
 
 	const scenarioButtonText = $derived.by(() => {
 		switch (selectedPreset.id) {
@@ -879,7 +875,7 @@ def chat_stream():
 							commands={SLASH_COMMANDS}
 							onsubmit={(text) => handlePromptSubmit(text)}
 							onstop={stopGeneration}
-							class="[&_button[title='Attach files']]:hidden [&_button[title='Voice prompt']]:hidden"
+							ui={{ actions: 'hidden', toolbar: 'justify-end' }}
 						/>
 					</div>
 				</div>
@@ -962,19 +958,16 @@ def chat_stream():
 					{:else}
 						<div class="mb-2 flex items-center justify-between border-b border-zinc-800/80 pb-2">
 							<span class="text-[10px] text-zinc-500">{rawChunks.length} frames received</span>
-							<button
-								type="button"
-								onclick={() => sseClipboard.copy(rawChunks.join(''))}
-								class="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] text-zinc-300 transition-colors select-none hover:bg-zinc-800 hover:text-white"
-							>
-								{#if sseClipboard.copied}
-									<Check class="h-3 w-3 text-emerald-400" />
-									<span class="text-emerald-400">Copied!</span>
-								{:else}
-									<Copy class="h-3 w-3 text-zinc-400" />
-									<span>Copy Raw Frames</span>
-								{/if}
-							</button>
+							<CopyButton
+								value={rawChunks.join('')}
+								label="Copy Raw Frames"
+								copiedLabel="Copied!"
+								ariaLabel="Copy raw SSE frames"
+								size="xs"
+								variant="outline"
+								color="neutral"
+								class="border-zinc-800 bg-zinc-900 text-[10px] text-zinc-300 hover:bg-zinc-800 hover:text-white"
+							/>
 						</div>
 						<div class="space-y-1.5 text-[11px]">
 							{#each rawChunks as chunk, idx (idx)}

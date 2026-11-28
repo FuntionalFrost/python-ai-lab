@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { Check, Copy, Terminal, FileCode } from '@lucide/svelte';
-	import { useClipboard, tokenizeCode } from 'yaxa-svelte';
+	import { Terminal, FileCode } from '@lucide/svelte';
+	import { CopyButton, tokenizeCode } from 'yaxa-svelte';
 
 	interface Props {
 		code: string;
@@ -19,8 +19,6 @@
 		highlightLines = [],
 		class: className = ''
 	}: Props = $props();
-
-	const clipboard = useClipboard({ timeout: 2000 });
 
 	const resolvedLang = $derived(language.toLowerCase() === 'ini' ? 'env' : language.toLowerCase());
 	const tokenizedLines = $derived(tokenizeCode(code.trim(), resolvedLang));
@@ -135,20 +133,16 @@
 			</div>
 		</div>
 
-		<button
-			type="button"
-			onclick={() => clipboard.copy(code.trim())}
-			class="flex shrink-0 items-center gap-1.5 rounded-md border border-zinc-700/60 bg-zinc-800/80 px-2.5 py-1 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:bg-zinc-700 hover:text-white"
-			aria-label="Copy code to clipboard"
-		>
-			{#if clipboard.copied}
-				<Check class="h-3.5 w-3.5 text-emerald-400" />
-				<span class="text-emerald-400">Copied</span>
-			{:else}
-				<Copy class="h-3.5 w-3.5 text-zinc-400" />
-				<span>Copy</span>
-			{/if}
-		</button>
+		<CopyButton
+			value={code.trim()}
+			label="Copy"
+			copiedLabel="Copied"
+			ariaLabel="Copy code to clipboard"
+			size="xs"
+			variant="outline"
+			color="neutral"
+			class="shrink-0 border-zinc-700/60 bg-zinc-800/80 text-zinc-300 hover:border-zinc-600 hover:bg-zinc-700 hover:text-white"
+		/>
 	</div>
 
 	<!-- Code Area -->
