@@ -56,7 +56,7 @@ Establish a strict architectural separation between **unit tests** and **live be
 ### A. Unit Tests (`/tests`) - Fast & Deterministic (Synchronous Default & `pytest-asyncio` for Async Handlers)
 
 - **Default to synchronous tests (`def test_*`)**: For domain schemas, prompt assembly, and standard route logic, use synchronous tests with `pytest-mock` (`mocker.patch`). Mocks return in microseconds ($\approx 0.01\text{ms}$) with zero event-loop overhead.
-- **Async tests (`async def test_*`)**: When testing Quart endpoints directly (`app.test_client()`) or Litestar ASGI controllers (`AsyncTestClient`), write native `async def test_*` functions supported by `pytest-asyncio` (`asyncio_mode = "auto"` with function loop scope).
+- **Async tests (`async def test_*`)**: When testing Quart endpoints directly (`async with app.test_app() as test_app:` + `test_app.test_client()`) or Litestar ASGI controllers (`AsyncTestClient`), write native `async def test_*` functions supported by `pytest-asyncio` (`asyncio_mode = "auto"` with function loop scope) so `@app.while_serving` / ASGI lifespan hooks run cleanly.
 - In both sync and async tests, replace all external LLM and network calls with in-memory mocks (`MagicMock` / `AsyncMock`).
 - Example (Sync):
   ```python
@@ -113,18 +113,23 @@ Establish a strict architectural separation between **unit tests** and **live be
 
 ### Quart Async Backend
 
-Always use native async generators with non-buffering headers for reverse proxies:
+Always initialize pooled async clients inside `@app.while_serving` and wrap native SSE async generators in `try / except asyncio.CancelledError / finally` so upstream streams close immediately on client disconnect:
 
 ```python
 @chat_bp.post("/stream")
 async def stream_chat():
     async def generate():
         stream = await client.chat.completions.create(model="gemma-4-e4b-it", stream=True, messages=...)
-        async for chunk in stream:
-            delta = chunk.choices[0].delta.content or ""
-            if delta:
-                yield f"data: {json.dumps({'token': delta})}\n\n"
-        yield "data: [DONE]\n\n"
+        try:
+            async for chunk in stream:
+                delta = chunk.choices[0].delta.content or ""
+                if delta:
+                    yield f"data: {json.dumps({'token': delta})}\n\n"
+            yield "data: [DONE]\n\n"
+        except asyncio.CancelledError:
+            raise
+        finally:
+            await stream.close()
 
     return Response(
         generate(),

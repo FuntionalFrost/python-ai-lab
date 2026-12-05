@@ -205,7 +205,16 @@ from app.blueprints.summary import summary_bp
 
 def create_quart_app() -> Quart:
     app = Quart(__name__)
-    app.extensions["llm_service"] = AsyncLLMService(settings)
+
+    @app.while_serving
+    async def lifespan():
+        service = AsyncLLMService(settings)
+        app.extensions["llm_service"] = service
+        try:
+            yield
+        finally:
+            await service.aclose()
+
     app.register_blueprint(summary_bp)
     return app
 
@@ -213,17 +222,29 @@ def create_quart_app() -> Quart:
 # hypercorn app:create_quart_app() --bind 0.0.0.0:8000 --workers 4`,
 			rightTitle: 'Litestar + Granian Bootstrap (app.py)',
 			rightLanguage: 'python',
-			rightCode: `from litestar import Litestar
+			rightCode: `from contextlib import asynccontextmanager
+from litestar import Litestar
+from litestar.datastructures import State
 from litestar.di import Provide
 from app.config import settings
 from app.services.llm import AsyncLLMService
 from app.controllers.summary import SummaryController
 
-async def provide_llm() -> AsyncLLMService:
-    return AsyncLLMService(settings)
+@asynccontextmanager
+async def lifespan(app: Litestar):
+    service = AsyncLLMService(settings)
+    app.state.llm_service = service
+    try:
+        yield
+    finally:
+        await service.aclose()
+
+def provide_llm(state: State) -> AsyncLLMService:
+    return state.llm_service
 
 app = Litestar(
     route_handlers=[SummaryController],
+    lifespan=[lifespan],
     dependencies={"llm_service": Provide(provide_llm, sync_to_thread=False)}
 )
 

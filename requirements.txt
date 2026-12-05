@@ -1,7 +1,6 @@
 # Core Web & AI Backend Dependencies
 quart>=0.20.0
 hypercorn>=0.17.0
-uvicorn>=0.34.0
 granian>=1.7.0
 litestar>=2.24.0
 openai>=3.36.1

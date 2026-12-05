@@ -296,7 +296,7 @@
 				<span>Production Code Implementation</span>
 			</h2>
 			<p class="mt-1 text-xs text-zinc-400">
-				Fully typed Python 3.13+ production modules ready to drop into an enterprise service.
+				Fully typed Python 3.13+ modules ready to drop into an AI prototype or service.
 			</p>
 		</div>
 

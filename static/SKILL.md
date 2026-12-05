@@ -19,16 +19,16 @@ This skill guides AI agents and developers in scaffolding, testing, and benchmar
      - `gemma-4-e2b-it` (lightweight edge-optimized 2B model)
      - `gemma-3-1b-it` (ultra-fast 1B instruction model)
      - `functiongemma-270m-it` (specialized compact tool-calling model)
-   - **Intra-Model Benchmarking**: Benchmark and ablate the *same* model across prompt variants, few-shot exemplars, temperature/hyperparameters, and Pydantic schema guardrails.
+   - **Intra-Model Benchmarking**: Benchmark and ablate the _same_ model across prompt variants, few-shot exemplars, temperature/hyperparameters, and Pydantic schema guardrails.
 4. **User Satisfaction Metrics**: Evaluate prototypes on conversational repair on user corrections, ambiguity disambiguation, concise empathetic tone, and low latency streaming responsiveness (TTFT).
 
 ---
 
 ## 2. Configuration & Secrets (`app/config.py`)
 
-* **Fail-Fast Principle**: Validate all configuration at startup using `pydantic-settings` (`BaseSettings`).
-* **Secret Protection**: Wrap all API keys and credentials in `SecretStr` to prevent accidental logging or trace leaks.
-* **Module-Level Singleton Pattern**:
+- **Fail-Fast Principle**: Validate all configuration at startup using `pydantic-settings` (`BaseSettings`).
+- **Secret Protection**: Wrap all API keys and credentials in `SecretStr` to prevent accidental logging or trace leaks.
+- **Module-Level Singleton Pattern**:
   ```python
   # app/config.py
   from pydantic import SecretStr
@@ -54,10 +54,11 @@ This skill guides AI agents and developers in scaffolding, testing, and benchmar
 Establish a strict architectural separation between **unit tests** and **live benchmarks**:
 
 ### A. Unit Tests (`/tests`) - Fast & Deterministic (Synchronous Default & `pytest-asyncio` for Async Handlers)
-* **Default to synchronous tests (`def test_*`)**: For domain schemas, prompt assembly, and standard route logic, use synchronous tests with `pytest-mock` (`mocker.patch`). Mocks return in microseconds ($\approx 0.01\text{ms}$) with zero event-loop overhead.
-- **Async tests (`async def test_*`)**: When testing Quart endpoints directly (`app.test_client()`) or Litestar ASGI controllers (`AsyncTestClient`), write native `async def test_*` functions supported by `pytest-asyncio` (`asyncio_mode = "auto"` with function loop scope).
-* In both sync and async tests, replace all external LLM and network calls with in-memory mocks (`MagicMock` / `AsyncMock`).
-* Example (Sync):
+
+- **Default to synchronous tests (`def test_*`)**: For domain schemas, prompt assembly, and standard route logic, use synchronous tests with `pytest-mock` (`mocker.patch`). Mocks return in microseconds ($\approx 0.01\text{ms}$) with zero event-loop overhead.
+- **Async tests (`async def test_*`)**: When testing Quart endpoints directly (`async with app.test_app() as test_app:` + `test_app.test_client()`) or Litestar ASGI controllers (`AsyncTestClient`), write native `async def test_*` functions supported by `pytest-asyncio` (`asyncio_mode = "auto"` with function loop scope) so `@app.while_serving` / ASGI lifespan hooks run cleanly.
+- In both sync and async tests, replace all external LLM and network calls with in-memory mocks (`MagicMock` / `AsyncMock`).
+- Example (Sync):
   ```python
   def test_chat_service_completion(mocker):
       mock_create = mocker.patch("openai.resources.chat.completions.Completions.create")
@@ -67,7 +68,7 @@ Establish a strict architectural separation between **unit tests** and **live be
       res = generate_answer("Hello")
       assert res == "Mocked response"
   ```
-* Example (Async via `pytest-asyncio`):
+- Example (Async via `pytest-asyncio`):
   ```python
   async def test_async_in_route_benchmark(mocker):
       mock_client = mocker.AsyncMock()
@@ -79,9 +80,10 @@ Establish a strict architectural separation between **unit tests** and **live be
   ```
 
 ### B. Live Benchmarks (`/benchmarks`) - Concurrent `asyncio.run()`
-* Live evaluations query real LLM endpoints over the network.
-* Use `AsyncOpenAI`, `asyncio.gather()`, and `asyncio.Semaphore(10)` to safely saturate rate limits.
-* Execute as a standalone script via Python's built-in `asyncio.run()`—no pytest plugins required:
+
+- Live evaluations query real LLM endpoints over the network.
+- Use `AsyncOpenAI`, `asyncio.gather()`, and `asyncio.Semaphore(10)` to safely saturate rate limits.
+- Execute as a standalone script via Python's built-in `asyncio.run()`—no pytest plugins required:
   ```python
   import asyncio
   from openai import AsyncOpenAI
@@ -111,18 +113,23 @@ Establish a strict architectural separation between **unit tests** and **live be
 
 ### Quart Async Backend
 
-Always use native async generators with non-buffering headers for reverse proxies:
+Always initialize pooled async clients inside `@app.while_serving` and wrap native SSE async generators in `try / except asyncio.CancelledError / finally` so upstream streams close immediately on client disconnect:
 
 ```python
 @chat_bp.post("/stream")
 async def stream_chat():
     async def generate():
         stream = await client.chat.completions.create(model="gemma-4-e4b-it", stream=True, messages=...)
-        async for chunk in stream:
-            delta = chunk.choices[0].delta.content or ""
-            if delta:
-                yield f"data: {json.dumps({'token': delta})}\n\n"
-        yield "data: [DONE]\n\n"
+        try:
+            async for chunk in stream:
+                delta = chunk.choices[0].delta.content or ""
+                if delta:
+                    yield f"data: {json.dumps({'token': delta})}\n\n"
+            yield "data: [DONE]\n\n"
+        except asyncio.CancelledError:
+            raise
+        finally:
+            await stream.close()
 
     return Response(
         generate(),

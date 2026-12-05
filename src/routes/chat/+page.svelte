@@ -5,6 +5,7 @@
 
 	const sseSnippet = `from quart import Blueprint, Response, request, current_app
 from openai import AsyncOpenAI
+import asyncio
 import json
 
 chat_bp = Blueprint("chat", __name__, url_prefix="/api/chat")
@@ -21,12 +22,17 @@ async def stream_chat():
             messages=[{"role": "user", "content": prompt}],
             stream=True,
         )
-        async for chunk in stream:
-            delta = chunk.choices[0].delta.content or ""
-            if delta:
-                payload = json.dumps({"token": delta})
-                yield f"data: {payload}\\n\\n"
-        yield "data: [DONE]\\n\\n"
+        try:
+            async for chunk in stream:
+                delta = chunk.choices[0].delta.content or ""
+                if delta:
+                    payload = json.dumps({"token": delta})
+                    yield f"data: {payload}\\n\\n"
+            yield "data: [DONE]\\n\\n"
+        except asyncio.CancelledError:
+            raise
+        finally:
+            await stream.close()
 
     return Response(
         generate(),
@@ -99,6 +105,11 @@ async def stream_chat():
 				<li>
 					<strong class="text-zinc-200">data: [DONE]</strong> - The universal OpenAI termination signal
 					closing the reader loop.
+				</li>
+				<li>
+					<strong class="text-zinc-200">asyncio.CancelledError</strong> - Caught around the async
+					generator loop so <code class="text-cyan-400">await stream.close()</code> aborts upstream token
+					generation immediately on client disconnect.
 				</li>
 			</ul>
 		</div>

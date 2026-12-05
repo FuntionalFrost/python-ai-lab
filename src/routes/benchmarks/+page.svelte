@@ -4,6 +4,7 @@
 	import { Activity, ShieldCheck, Scale, Wrench, Sliders } from '@lucide/svelte';
 
 	const multiModelRunnerSnippet = `import asyncio
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from openai import AsyncOpenAI
 from app.schemas.eval_rubric import UserSatisfactionEval
@@ -12,7 +13,7 @@ from app.schemas.eval_rubric import UserSatisfactionEval
 # whereas /tests runs deterministic synchronous unit tests via pytest.
 class EvalSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env")
-    openai_api_key: str
+    openai_api_key: SecretStr
     judge_model: str = "gemma-4-e4b-it"
     candidate_models: list[str] = [
         "gemma-4-e4b-it",
@@ -21,10 +22,15 @@ class EvalSettings(BaseSettings):
         "functiongemma-270m-it"
     ]
     default_temperature: float = 0.1
+    max_concurrency: int = 10
 
-sem = asyncio.Semaphore(10)
-
-async def evaluate_case(client: AsyncOpenAI, settings: EvalSettings, model: str, case: dict) -> float:
+async def evaluate_case(
+    client: AsyncOpenAI,
+    sem: asyncio.Semaphore,
+    settings: EvalSettings,
+    model: str,
+    case: dict,
+) -> float:
     async with sem:
         response = await client.chat.completions.create(
             model=model,
@@ -38,11 +44,14 @@ async def evaluate_case(client: AsyncOpenAI, settings: EvalSettings, model: str,
         return rubric.overall_satisfaction
 
 async def benchmark_models_on_frozen_cases(settings: EvalSettings, frozen_test_cases: list[dict]):
-    client = AsyncOpenAI(api_key=settings.openai_api_key)
+    sem = asyncio.Semaphore(settings.max_concurrency)
     results = {}
-    for model in settings.candidate_models:
-        scores = await asyncio.gather(*(evaluate_case(client, settings, model, c) for c in frozen_test_cases))
-        results[model] = sum(scores) / len(scores)
+    async with AsyncOpenAI(api_key=settings.openai_api_key.get_secret_value()) as client:
+        for model in settings.candidate_models:
+            scores = await asyncio.gather(
+                *(evaluate_case(client, sem, settings, model, c) for c in frozen_test_cases)
+            )
+            results[model] = sum(scores) / len(scores)
     return results
 
 if __name__ == "__main__":

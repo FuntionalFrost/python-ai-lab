@@ -1,19 +1,26 @@
 """
 Litestar Reference Implementation
-Demonstrates Async Controller, Dependency Injection (Provide), and Pydantic DTOs.
+Demonstrates Async Controller, ASGI Lifespan, Dependency Injection (Provide), and Pydantic DTOs.
 """
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+import os
 from litestar import Controller, Litestar, post, status_codes
+from litestar.datastructures import State
 from litestar.di import Provide
 from pydantic import BaseModel, Field
 from openai import AsyncOpenAI
+
 
 class PromptPayload(BaseModel):
     prompt: str = Field(..., min_length=3, max_length=1000)
     temperature: float = Field(default=0.7, ge=0.0, le=1.0)
 
+
 class CompletionResult(BaseModel):
     result: str
     model: str
+
 
 class AIController(Controller):
     path = "/api"
@@ -34,10 +41,23 @@ class AIController(Controller):
             model="gemma-4-e4b-it",
         )
 
-async def provide_openai() -> AsyncOpenAI:
-    return AsyncOpenAI()
+
+@asynccontextmanager
+async def lifespan(app: Litestar) -> AsyncGenerator[None, None]:
+    client = AsyncOpenAI(api_key=os.environ.get("OPENAI_API_KEY", "test-placeholder-key"))
+    app.state.openai_client = client
+    try:
+        yield
+    finally:
+        await client.close()
+
+
+def provide_openai(state: State) -> AsyncOpenAI:
+    return state.openai_client
+
 
 app = Litestar(
     route_handlers=[AIController],
+    lifespan=[lifespan],
     dependencies={"client": Provide(provide_openai, sync_to_thread=False)},
 )

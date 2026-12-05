@@ -42,11 +42,11 @@ Building AI backends requires fast feedback loops: quickly constructing prototyp
 The platform is not just static documentation—it includes live interactive simulators and execution harnesses:
 
 - **Simulated SSE Streaming Chat:** Configurable Time-To-First-Token (TTFT) and Inter-Token Latency (ITL) sliders, live chunk monitor, and Pydantic validation status indicators.
-- **Cross-Model & Intra-Model Benchmark Explorer:** Dynamic bar and line charts comparing cross-model performance (`gemma-4-e4b-it`, `gemma-4-e2b-it`, `gemma-3-1b-it`, `functiongemma-270m-it`) and interactive system levers to evaluate the impact of prompt guardrails, few-shot examples, and Pydantic schemas on the same model.
+- **Cross-Model & Intra-Model Benchmark Explorer:** Dynamic bar, line, and radar profile charts comparing cross-model performance (`gemma-4-e4b-it`, `gemma-4-e2b-it`, `gemma-3-1b-it`, `functiongemma-270m-it`) and interactive system levers to evaluate the impact of prompt guardrails, few-shot examples, and Pydantic schemas on the same model.
 - **Psychometric User Satisfaction Evaluator:** Interactive rubrics measuring authentic conversational dynamics (ambiguity disambiguation, conversational repair on user reversal, tone de-escalation, tool precision).
 - **Closed-Loop Tool Call Visualizer:** Step through the 5-stage LLM function calling lifecycle (Prompt $\to$ LLM Tool Proposal $\to$ Pydantic Validation $\to$ Python Execution $\to$ Synthesis) with interactive schema error injection (`unit="kelvin"`).
 - **Realistic Pytest Terminal Modal:** Watch animated test suites execute line-by-line with ANSI highlights, `--cov` coverage breakdowns, `-v` verbose flags, and failure simulations.
-- **Side-by-Side Code Comparators:** Dual-pane diff viewers comparing Quart vs. Litestar, and Hackathon Prototype vs. Production-grade patterns.
+- **Side-by-Side & Line Diff Code Comparators:** Dual-pane and split/unified diff viewers comparing Quart vs. Litestar, and Hackathon Prototype vs. Hardened patterns.
 - **Concurrency Load Simulator:** Live throughput & latency benchmark graphing how Quart (Hypercorn) and Litestar (Granian) maintain peak performance compared to legacy WSGI threadpool saturation.
 - **Command Palette Search:** Fast global navigation across all 10 tracks and tools (**Cmd+K** / **Ctrl+K**).
 
@@ -136,12 +136,13 @@ python-ai-lab/
 ├── src/
 │   ├── lib/
 │   │   ├── components/
-│   │   │   ├── CodeBlock.svelte       # Syntax highlighter with line numbers & copy
-│   │   │   ├── CodeComparison.svelte  # Side-by-side diff comparator
+│   │   │   ├── BrandLogo.svelte       # Custom Python AI Lab emblem
+│   │   │   ├── CodeBlock.svelte       # Syntax highlighter with line numbers & CopyButton
+│   │   │   ├── CodeComparison.svelte  # Side-by-side & CodeDiff line comparator
 │   │   │   ├── ChatPlayground.svelte  # Simulated SSE streaming chat & inspector
 │   │   │   ├── ToolExecutionVisualizer.svelte # 5-stage tool loop with error injection
 │   │   │   ├── PytestRunnerModal.svelte # Animated terminal test execution modal
-│   │   │   └── BenchmarkGraph.svelte  # Concurrency & latency load visualizer
+│   │   │   └── BenchmarkGraph.svelte  # Concurrency, latency, bar & radar chart visualizer
 │   │   ├── data/
 │   │   │   ├── curriculum/            # All 10 typed curriculum modules
 │   │   │   └── code-snippets/         # Pure Python runnable reference snippets & tests
@@ -152,7 +153,10 @@ python-ai-lab/
 │       ├── +page.svelte               # Dashboard & curriculum roadmap
 │       ├── module/[slug]/+page.svelte # Dynamic lesson module view
 │       ├── chat/+page.svelte          # Standalone streaming simulator
-│       └── benchmarks/+page.svelte    # Telemetry and eval dashboard
+│       ├── benchmarks/+page.svelte    # Telemetry and eval dashboard
+│       ├── llms.txt/+server.ts        # Prerendered /llms.txt index via yaxa-svelte/seo
+│       ├── robots.txt/+server.ts      # Prerendered /robots.txt handler
+│       └── sitemap.xml/+server.ts     # Prerendered /sitemap.xml handler
 ├── pyproject.toml                     # Python 3.13 build & test configuration
 ├── requirements.txt                   # Pip dependencies for curriculum code
 ├── LICENSE                            # MIT License

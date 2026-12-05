@@ -452,7 +452,7 @@ def chat_stream():
 				title: `Pydantic v2 Validation (${selectedFramework.toUpperCase()})`,
 				steps: [
 					`Validating prompt payload against ${selectedPreset.id === 'tool-agent' ? 'WeatherQuery' : selectedPreset.id === 'structured-json' ? 'FinancialReport' : 'ChatRequest'} schema`,
-					`Connecting to ${selectedFramework === 'quart' ? 'Hypercorn ASGI event loop' : selectedFramework === 'litestar' ? 'Granian Rust ASGI worker' : 'Waitress WSGI threadpool'}`,
+					`Connecting to ${selectedFramework === 'quart' ? 'Hypercorn ASGI event loop' : selectedFramework === 'litestar' ? 'Granian Rust ASGI worker' : 'Gunicorn WSGI threadpool'}`,
 					'Measuring Time-to-First-Token (TTFT)'
 				],
 				running: true
